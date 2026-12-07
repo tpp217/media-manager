@@ -1,21 +1,24 @@
 # MEDIA-MGR（media-manager）
 
-媒体管理表統合システム v2.0。複数の媒体管理表 Excel を統合し、代理店別タブ確認・代理店別 Excel 出力を行う。サイバーパンク Yellow テーマ（ゴールド `#ffd700` / アンバー `#ff8c00`）。
+媒体管理表統合システム v2.0。複数の媒体管理表 Excel を統合し、代理店別タブ確認・代理店別 Excel 出力を行う。
 
 ## 構成
 
 ```
 media-manager/
 ├── index.html       # メイン HTML
-├── css/style.css    # サイバーパンク Yellow テーマ
-├── js/config.js     # Supabase 接続情報（URL / anon キー）
-├── js/db.js         # Supabase クライアント（files / rows の保存・前月比較）
+├── login.html       # 単体版（STANDALONE）のログイン画面
+├── css/style.css    # スタイル（WorkLedger デザイン・ライト/ダーク・配色切替）
+├── js/theme.js      # ライト/ダーク・配色の切替
+├── js/db.js         # データアクセス層（/api/files・/api/rows を呼ぶ。保存・前月比較）
 ├── js/app.js        # 全ロジック（読み込み・統合・タブ・出力・前月差分）
+├── api/             # Vercel Functions（files / rows / auth / directory。認証と Supabase への接続はここ）
+├── sql/             # 手で適用した SQL の記録（テナント分離）
 ├── favicon.svg
 └── vercel.json
 ```
 
-ビルドステップなし。Vercel 静的配信。
+ビルドステップなし。Vercel の静的配信 + Functions（`api/`。依存は `jose` だけ）。
 
 ## 主要機能
 
@@ -31,15 +34,19 @@ media-manager/
 
 - 純粋な HTML / CSS / JavaScript（フレームワーク不使用）
 - Excel: SheetJS（XLSX）
-- フォント: Orbitron + Share Tech Mono（Google Fonts）
+- フォント: Inter + Noto Sans JP + JetBrains Mono（Google Fonts）
+- サーバー側: Vercel Functions（Node・`jose` で workspace-hub の JWT を検証）
 
 ## 注意事項
 
-- **Supabase を使用している**: 統合した行データを `js/db.js` 経由で Supabase の `files` / `rows` テーブルに保存し、前月比較（差分ハイライト・ツールチップ）に利用する。接続情報は `js/config.js`（`SUPABASE_URL` / `SUPABASE_ANON_KEY`）。Excel の読み込み・統合・出力自体はブラウザ内で完結する
-- **`sales-insight` と Supabase プロジェクトを相乗り**: media-manager は同じ Supabase プロジェクトに `files` / `rows` を持ち、`sales-insight` と共有している。混同しない
-- **セキュリティ留意**: 現状は anon キーで `files` / `rows` を直接 insert/delete しているため、RLS 設定に依存する。書き込み権限の制御は Supabase 側で要確認
+- **Supabase へはサーバー経由でつなぐ**: ブラウザは `js/db.js` から `/api/files`・`/api/rows` を呼び、Functions が service_role で
+  Supabase の `files` / `rows` を読み書きする（テナントごとに絞る）。ブラウザに Supabase の URL・キーは置かない
+  （以前の `js/config.js` の匿名キー直書きは撤去済み。ファイルも 2026-12-07 に削除）。Excel の読み込み・統合・出力自体はブラウザ内で完結する
+- **`sales-insight` と Supabase プロジェクトを相乗り**: media の DB（`bjxclepuflcjxbjdqbaa`）に `files` / `rows` を持ち、`sales-insight`（`si_` の表）と共有している。混同しない
+- **service_role のキーは Functions だけで使う**: ブラウザへ返さない。認証ゲートとテナントの解決は `api/_lib/auth-gate.js`
 - **原本色反映**: SheetJS で読んだ cell スタイルを保ったまま書き戻す処理がコアバリュー。`app.js` のスタイル保持ロジックを壊さない
-- **デザイン**: サイバーパンク Yellow は他システムと違うので、operation-hub の design-spec には準拠**しない**例外プロジェクト
+- **デザイン**: WorkLedger デザイン（ライト基調・ダークと配色切替つき）に刷新済み（#8・#28）。以前のサイバーパンク Yellow ではない
+- **通知の種類**: `toast()` / `sysLog()` の種類は `info` / `success` / `warn` / `error`。CSS のクラス名もこの 4 つに合わせる
 
 ## デプロイ
 

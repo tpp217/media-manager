@@ -1,6 +1,5 @@
 /**
  * MEDIA-MGR v2.0 — メインアプリケーション
- * サイバーパンク Yellow Theme
  */
 
 'use strict';

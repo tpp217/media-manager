@@ -158,10 +158,7 @@ a:hover { color: var(--blue-2); }
 
 .hidden { display: none !important; }
 
-/* サイバーパンク装飾は非表示 */
-.scanline-overlay,
-.grid-bg,
-.header-corner,
+/* 旧デザインの装飾（ボタンの光）は非表示 */
 .btn-glow {
   display: none !important;
 }
@@ -246,7 +243,6 @@ a:hover { color: var(--blue-2); }
   transition: background .15s;
 }
 .status-dot.active { background: var(--green); }
-.status-dot.working { background: var(--amber-c); }
 .status-dot.error { background: var(--red); }
 .status-text {
   font-size: 10.5px;
@@ -758,7 +754,6 @@ a:hover { color: var(--blue-2); }
   margin-bottom: 8px;
   text-transform: uppercase;
 }
-.past-label-icon { color: var(--text-3); }
 .past-controls {
   display: flex;
   align-items: center;
@@ -940,10 +935,6 @@ a:hover { color: var(--blue-2); }
   color: var(--text-mute);
   font-size: 10px;
   margin-left: 2px;
-}
-.data-table thead th.sort-asc .sort-icon,
-.data-table thead th.sort-desc .sort-icon {
-  color: var(--blue);
 }
 .data-table tbody td {
   padding: 9px 12px;
@@ -1269,7 +1260,7 @@ a:hover { color: var(--blue-2); }
 .log-msg { color: var(--text-2); word-break: break-word; }
 .log-entry.success .log-msg { color: var(--green); }
 .log-entry.error .log-msg { color: var(--red); }
-.log-entry.warning .log-msg { color: var(--amber-c); }
+.log-entry.warn .log-msg { color: var(--amber-c); }
 
 /* ═══════════════════════════════════════════
    19. トースト
@@ -1299,7 +1290,7 @@ a:hover { color: var(--blue-2); }
 }
 .toast.success { border-left-color: var(--green); }
 .toast.error   { border-left-color: var(--red); }
-.toast.warning { border-left-color: var(--amber-c); }
+.toast.warn    { border-left-color: var(--amber-c); }
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(-4px); }
   to   { opacity: 1; transform: translateY(0); }
