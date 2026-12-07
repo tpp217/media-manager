@@ -1258,7 +1258,8 @@ a:hover { color: var(--blue-2); }
 }
 .log-time { color: var(--text-mute); font-variant-numeric: tabular-nums; }
 .log-msg { color: var(--text-2); word-break: break-word; }
-.log-entry.success .log-msg { color: var(--green); }
+.log-entry.success .log-msg,
+.log-entry.ok .log-msg { color: var(--green); }
 .log-entry.error .log-msg { color: var(--red); }
 .log-entry.warn .log-msg { color: var(--amber-c); }
 
@@ -1288,7 +1289,8 @@ a:hover { color: var(--blue-2); }
   pointer-events: auto;
   animation: toast-in .2s ease-out;
 }
-.toast.success { border-left-color: var(--green); }
+.toast.success,
+.toast.ok      { border-left-color: var(--green); }
 .toast.error   { border-left-color: var(--red); }
 .toast.warn    { border-left-color: var(--amber-c); }
 @keyframes toast-in {

@@ -40,13 +40,13 @@ media-manager/
 ## 注意事項
 
 - **Supabase へはサーバー経由でつなぐ**: ブラウザは `js/db.js` から `/api/files`・`/api/rows` を呼び、Functions が service_role で
-  Supabase の `files` / `rows` を読み書きする（テナントごとに絞る）。ブラウザに Supabase の URL・キーは置かない
+  Supabase の `files` / `rows` を読み書きする（テナントごとに絞る）。ブラウザに service_role のキーは置かない（単体版ログイン `/login` だけは、公開可の URL・anon キーを `/api/auth/standalone-login` の GET から受け取る）
   （以前の `js/config.js` の匿名キー直書きは撤去済み。ファイルも 2026-12-07 に削除）。Excel の読み込み・統合・出力自体はブラウザ内で完結する
 - **`sales-insight` と Supabase プロジェクトを相乗り**: media の DB（`bjxclepuflcjxbjdqbaa`）に `files` / `rows` を持ち、`sales-insight`（`si_` の表）と共有している。混同しない
 - **service_role のキーは Functions だけで使う**: ブラウザへ返さない。認証ゲートとテナントの解決は `api/_lib/auth-gate.js`
 - **原本色反映**: SheetJS で読んだ cell スタイルを保ったまま書き戻す処理がコアバリュー。`app.js` のスタイル保持ロジックを壊さない
 - **デザイン**: WorkLedger デザイン（ライト基調・ダークと配色切替つき）に刷新済み（#8・#28）。以前のサイバーパンク Yellow ではない
-- **通知の種類**: `toast()` / `sysLog()` の種類は `info` / `success` / `warn` / `error`。CSS のクラス名もこの 4 つに合わせる
+- **通知の種類**: `toast()` / `sysLog()` の種類は `info` / `ok` / `success` / `warn` / `error`（`ok` と `success` は同じ緑）。CSS のクラス名もこれに合わせる
 
 ## デプロイ
 
