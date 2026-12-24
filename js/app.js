@@ -465,7 +465,7 @@ function parseEntries(pending) {
       try {
         const data = new Uint8Array(e.target.result);
         const wb = XLSX.read(data, { type: 'array', cellStyles: true, cellNF: true });
-        entry.wb = wb;
+        // ブック自体は持たない（使わないのに、フォルダごと読むと全部のブックがメモリに残っていた）
         entry.rows = extractRows(wb);
         entry.status = 'ready';
         sysLog(`PARSED: ${entry.name} → ${entry.rows.length} rows`, 'ok');
