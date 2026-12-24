@@ -81,6 +81,8 @@ export default async function handler(req, res) {
 
     res.status(405).json({ error: 'Method Not Allowed' });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    // DB の生のエラー（表・列・制約の名前）はブラウザへ返さずログにだけ残す
+    console.error('[files]', e && e.message);
+    res.status(500).json({ error: 'ファイルの処理に失敗しました' });
   }
 }

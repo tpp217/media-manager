@@ -9,6 +9,8 @@ const PAGE_SIZE = 1000;
 // 2 ページ目以降を同時に取りに行く本数（Supabase への同時接続を増やしすぎない）
 const PARALLEL_PAGES = 4;
 // クライアントが挿入できる列（tenant_id / id などはサーバー側で決める）。
+// 画面が使う列だけ返す（id・tenant_id・row_hash・日時は使わない。月の行が多いと応答が Vercel の 4.5MB 上限に近づくため）
+const SELECT_COLS = 'file_id,brand,category,agency,media,plan,note,amount,row_index,colors';
 const INSERTABLE = ['file_id', 'brand', 'category', 'agency', 'media', 'plan', 'note', 'amount', 'row_index', 'row_hash', 'colors'];
 
 const HEX6 = /^[0-9A-Fa-f]{6}$/;
@@ -51,7 +53,7 @@ export default async function handler(req, res) {
       // PostgREST の max_rows（既定 1000）で月データが黙って欠けないよう、空ページまで取り切る。
       // (file_id, row_index) はファイル内で一意なので、両方を順序キーに含めてページ境界を安定させる。
       const orderBy = order === 'row_index' ? 'row_index,file_id' : 'file_id,row_index';
-      const base = `${TABLE}?tenant_id=${eq(tid)}&file_id=in.(${ids.join(',')})&select=*&order=${orderBy}`;
+      const base = `${TABLE}?tenant_id=${eq(tid)}&file_id=in.(${ids.join(',')})&select=${SELECT_COLS}&order=${orderBy}`;
       const all = await fetchAllPages(base, PAGE_SIZE, PARALLEL_PAGES);
       return res.status(200).json(all);
     }
@@ -88,6 +90,8 @@ export default async function handler(req, res) {
 
     res.status(405).json({ error: 'Method Not Allowed' });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    // DB の生のエラー（表・列・制約の名前）はブラウザへ返さずログにだけ残す
+    console.error('[rows]', e && e.message);
+    res.status(500).json({ error: '行データの処理に失敗しました' });
   }
 }
