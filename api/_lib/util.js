@@ -128,7 +128,13 @@ export function parseCookies(req) {
   const raw = req.headers.cookie || '';
   raw.split(';').forEach((c) => {
     const i = c.indexOf('=');
-    if (i > -1) out[c.slice(0, i).trim()] = decodeURIComponent(c.slice(i + 1).trim());
+    if (i > -1) {
+      const raw = c.slice(i + 1).trim();
+      let value = raw;
+      // 壊れた % の並びは、そのままの値として扱う（例外で 500 にしない。closing-automation と同じ）
+      try { value = decodeURIComponent(raw); } catch { /* 生の値のまま */ }
+      out[c.slice(0, i).trim()] = value;
+    }
   });
   return out;
 }
@@ -160,7 +166,7 @@ export function requireAuth(req, res) {
   return session;
 }
 
-// ── リクエスト元オリジン（LINE redirect_uri 組み立て用） ─────
+// ── リクエスト元オリジン（SSO の redirect_uri 組み立て用） ─────
 export function originOf(req) {
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const host = req.headers['x-forwarded-host'] || req.headers.host;
