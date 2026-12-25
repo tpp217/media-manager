@@ -68,7 +68,7 @@ media-manager/
 単体版ユーザーは **Supabase ダッシュボード**で作成します（このアプリにユーザー登録 UI はありません）。
 対象 Supabase プロジェクトの **Authentication > Users > Add user** で email / password を登録すれば、その資格情報で `/login` からログインできます。
 
-実装の正本は `api/_lib/app-mode.js`（サーバー判定）／`api/app-mode.js`（クライアント取得用 JSON）です。
+実装の正本は `api/_lib/app-mode.js`（サーバー判定）です。画面は `/api/auth/me` の応答の `standalone` でモードを知ります。
 
 ### ★後方互換の根拠
 単体版の分岐はすべて `isStandalone()`（`STANDALONE` が ON のときだけ true）のガード下にあります。`STANDALONE` 未設定では `standalone-login` は **404**、`evaluateAuth` / `me` / `logout` の STANDALONE 分岐には入らず、wh SSO 経路（`api/auth/login` → `callback`）・wh JWT 検証は一切変わりません（additive な変更のみ）。

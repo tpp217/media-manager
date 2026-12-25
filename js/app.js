@@ -8,7 +8,7 @@
    STATE
    ============================================================ */
 const state = {
-  files: [],          // {file, name, size, wb, rows, status}
+  files: [],          // {file, name, path, size, status, rows}
   allRows: [],        // 統合後の全行データ [{brand,category,agency,media,plan,note,amount,_colors,_src}]
   agencies: [],       // 代理店一覧（順序付き）
   folderName: '',     // ドロップされたフォルダ名
@@ -18,7 +18,6 @@ const state = {
   sortDir: 'asc',
   page: 1,
   pageSize: 50,
-  previewTarget: null, // {type:'master'|'agency', agencies:[]}
   diffInfo: null,      // {prevMonth, newCount, removedCount}
   removedRows: [],     // 前月にあって今月に無い行（薄グレー表示用）
 };
@@ -82,7 +81,6 @@ const els = {
   uploadedTitle:   $('uploadedTitle'),
   btnClearFiles:   $('btnClearFiles'),
   btnIntegrate:    $('btnIntegrate'),
-  processInfo:     $('processInfo'),
   uploadStatus:    $('uploadStatus'),
   uploadPanel:     $('uploadPanel'),
   dataPanel:       $('dataPanel'),
@@ -99,8 +97,6 @@ const els = {
   btnToExport:     $('btnToExport'),
   fileCount:       $('fileCount'),
   rowCount:        $('rowCount'),
-  statusDot:       $('statusDot'),
-  statusText:      $('statusText'),
   masterFileName:  $('masterFileName'),
   agencyFilePrefix:$('agencyFilePrefix'),
   agencyCheckboxes:$('agencyCheckboxes'),
@@ -110,7 +106,6 @@ const els = {
   btnDeselectAll:  $('btnDeselectAll'),
   optAllSheet:     $('optAllSheet'),
   optAgencySheets: $('optAgencySheets'),
-  logConsole:      $('logConsole'),
   logBody:         $('logBody'),
   logToggle:       $('logToggle'),
   toastContainer:  $('toastContainer'),
@@ -370,7 +365,7 @@ function handleFiles(newFiles, folderName) {
       const fdir = (f.path || '').split('/').slice(0, -1).join('/');
       return !dir || !fdir || dir === fdir;
     })) return;
-    state.files.push({ file, name: file.name, path, size: file.size, status: 'loading', wb: null, rows: [] });
+    state.files.push({ file, name: file.name, path, size: file.size, status: 'loading', rows: [] });
   });
 
   renderFileList();
@@ -710,8 +705,7 @@ async function saveAllFilesToDb() {
 
   // 同じ月に、今回アップロードしていない古いファイルが残っていないか確認（ファイル名を変えた場合など）
   const uploadedNames = new Set(readyFiles.map(f => saveNames.get(f)));  // 失敗分も「今回のファイル」として扱う
-  const months = [...new Set(readyFiles.map(f => extractMonth(f.name)).filter(Boolean))];
-  for (const month of months) {
+  for (const month of saveMonths) {
     try {
       const leftovers = (await getMonthFilenames(month)).filter(n => !uploadedNames.has(n));
       if (leftovers.length > 0) {
@@ -976,7 +970,7 @@ els.btnLoadPast.addEventListener('click', async () => {
     // file_id ごとにまとめてから割り当てる（ファイル数×行数の全件走査を避ける）
     const rowsByFile = groupBy(rows, r => r.file_id);
     state.files = files.map(f => ({
-      file: null, name: f.filename, size: 0, status: 'ready', wb: null,
+      file: null, name: f.filename, size: 0, status: 'ready',
       rows: (rowsByFile.get(f.id) || [])
         .map(r => normalizeRow({
           brand: r.brand, category: r.category, agency: r.agency,

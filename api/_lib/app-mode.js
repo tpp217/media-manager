@@ -12,8 +12,8 @@
  *   単体版の分岐は「ON のときだけ」効く。判定は「ON（1/true/on/yes）以外はすべて false」。
  *
  * 静的サイト＋Vercel Functions 構成のため、クライアント（index.html / js）は
- * 値を直接読めない。クライアントは `/api/app-mode`（このフラグを返す軽量 JSON）を
- * 参照する。サーバー側（Functions）はこのヘルパを正本として使う。
+ * 値を直接読めない。クライアントは `/api/auth/me` の応答の `standalone` を見る
+ * （モードだけを返す `/api/app-mode` は 2026-12-25 に削除）。サーバー側（Functions）はこのヘルパを正本として使う。
  */
 
 /** 真偽フラグの正規化。"1"/"true"/"on"/"yes"（大小無視）だけ true、それ以外は false。 */

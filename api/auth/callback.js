@@ -5,16 +5,12 @@
 // cookie が自動で載り、API の認証ゲート（evaluateAuth の cookie フォールバック）で
 // 検証できる＝enforce 解禁の前提。検証に通らない限り cookie は一切張らない。
 import { verifyToken } from '../_lib/auth-gate.js';
-import { issueSession, setCookie, SESSION_COOKIE } from '../_lib/util.js';
+import { issueSession, setCookie, SESSION_COOKIE, originOf } from '../_lib/util.js';
 
 const AUTH_ORIGIN = process.env.AUTH_EXPECTED_ISSUER || 'https://auth.utinc.dev';
 const SYSTEM_KEY = process.env.AUTH_SYSTEM_KEY || 'media';
 
 export default async function handler(req, res) {
-  const proto = req.headers['x-forwarded-proto'] || 'https';
-  const host = req.headers['x-forwarded-host'] || req.headers.host;
-  const origin = `${proto}://${host}`;
-
   const fail = (reason) => {
     res.statusCode = 302;
     res.setHeader('Location', `/?sso_error=${encodeURIComponent(reason)}`);
@@ -31,7 +27,7 @@ export default async function handler(req, res) {
   }
 
   // redirect_uri バインド照合用: 発行時にバインドされた「自分自身の callback URL」。
-  const redirectUri = `${origin}/api/auth/callback`;
+  const redirectUri = `${originOf(req)}/api/auth/callback`;
 
   let accessToken;
   let expiresIn = 15 * 60;
