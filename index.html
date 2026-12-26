@@ -23,50 +23,41 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<!-- xlsx-js-style (スタイル書き込み対応版SheetJS) -->
-<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<!-- JSZip (ヘッダー固定用XMLパッチに使用) -->
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<link rel="stylesheet" href="css/style.css?v=202604230001">
-<script>
-  // 動作モード（単体版/プラットフォーム版）を保持。/api/app-mode で取得。
-  // 既定（取得前・取得失敗）はプラットフォーム版扱い＝現挙動（後方互換）。
-  window.__MEDIA_STANDALONE__ = false;
-</script>
+<!-- xlsx-js-style（約1MB）/ JSZip は Excel の読み込み・出力のときだけ使うので、
+     画面表示を止めないよう js/app.js の ensureExcelLibs() があとから読み込む（表示後の空き時間に先読みもする）。 -->
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="css/style.css?v=202612070001">
 <script>
   // 認証ゲート: 未ログインなら、モードに応じたログイン入口へ即リダイレクト。
   //   プラットフォーム版 → /api/auth/login（wh SSO 入口）。
   //   単体版（STANDALONE）→ /login（自前ローカルログイン）。
+  // モードは /api/auth/me の応答の standalone で分かる（200 でも 401 でも載る。読めないときはプラットフォーム版扱い）。
+  // 以前はモードだけを返す /api/app-mode も毎回呼んでいたが、同じ値が me に入っているのでやめた。
   // 併せて me の本文から identity（テナント名 / 氏名 / 所属部署）を読み、ヘッダに描画する。
   (function () {
-    // まずモードを判定（単体版は /login、プラットフォーム版は SSO へ誘導）。
-    fetch('/api/app-mode', { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (m) { window.__MEDIA_STANDALONE__ = !!(m && m.standalone); })
-      .catch(function () { /* 失敗時はプラットフォーム版扱い（既定 false） */ })
-      .then(function () {
-        // 再ログインアイコンの遷移先をモードで切替。
-        //   プラットフォーム版 → /api/auth/login（wh SSO 入口・既定の href のまま）。
-        //   単体版          → /login（自前ローカルログイン）。
-        function applyMode() {
-          if (!window.__MEDIA_STANDALONE__) return; // 既定はプラットフォーム版＝変更なし
-          var relogin = document.getElementById('authRelogin');
-          if (relogin) relogin.setAttribute('href', '/login');
-        }
-        if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', applyMode);
-        } else {
-          applyMode();
-        }
-        return fetch('/api/auth/me', { credentials: 'same-origin' });
-      })
+    fetch('/api/auth/me', { credentials: 'same-origin' })
       .then(function (r) {
-        if (!r.ok) {
-          // 未ログイン: 単体版は /login（自前ログイン）、プラットフォーム版は SSO 入口へ。
-          location.replace(window.__MEDIA_STANDALONE__ ? '/login' : '/api/auth/login');
-          return null;
-        }
-        return r.json().catch(function () { return null; });
+        return r.json().catch(function () { return null; }).then(function (me) {
+          var standalone = !!(me && me.standalone);
+          if (!r.ok) {
+            // 未ログイン: 単体版は /login（自前ログイン）、プラットフォーム版は SSO 入口へ。
+            location.replace(standalone ? '/login' : '/api/auth/login');
+            return null;
+          }
+          if (standalone) {
+            // 再ログインアイコンの遷移先を単体版の /login にする（既定の href はプラットフォーム版の /api/auth/login）。
+            var applyMode = function () {
+              var relogin = document.getElementById('authRelogin');
+              if (relogin) relogin.setAttribute('href', '/login');
+            };
+            if (document.readyState === 'loading') {
+              document.addEventListener('DOMContentLoaded', applyMode);
+            } else {
+              applyMode();
+            }
+          }
+          return me;
+        });
       })
       .then(function (me) {
         if (!me) return;
@@ -418,7 +409,6 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <script src="js/theme.js"></script>
-<script src="js/config.js"></script>
 <script src="js/db.js"></script>
 <script src="js/app.js"></script>
 </body>

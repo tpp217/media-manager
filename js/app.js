@@ -1,6 +1,5 @@
 /**
  * MEDIA-MGR v2.0 — メインアプリケーション
- * サイバーパンク Yellow Theme
  */
 
 'use strict';
@@ -9,7 +8,7 @@
    STATE
    ============================================================ */
 const state = {
-  files: [],          // {file, name, size, wb, rows, status}
+  files: [],          // {file, name, path, size, status, rows}
   allRows: [],        // 統合後の全行データ [{brand,category,agency,media,plan,note,amount,_colors,_src}]
   agencies: [],       // 代理店一覧（順序付き）
   folderName: '',     // ドロップされたフォルダ名
@@ -19,10 +18,52 @@ const state = {
   sortDir: 'asc',
   page: 1,
   pageSize: 50,
-  previewTarget: null, // {type:'master'|'agency', agencies:[]}
   diffInfo: null,      // {prevMonth, newCount, removedCount}
   removedRows: [],     // 前月にあって今月に無い行（薄グレー表示用）
 };
+
+/* ============================================================
+   EXCEL LIBS（必要になったときだけ読み込む）
+   xlsx-js-style は約1MBあり、<head> で同期読み込みすると画面が出るまで待たされるため、
+   読み込み・出力の直前にここで読み込む。表示後の空き時間に先読みもしておく。
+   ============================================================ */
+const EXCEL_LIBS = [
+  { global: 'XLSX',  src: 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js' },
+  { global: 'JSZip', src: 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js' },
+];
+let excelLibsPromise = null;
+// セルの背景色として扱う 6 桁の色コード
+const HEX6 = /^[0-9A-Fa-f]{6}$/;
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => { s.remove(); reject(new Error('ライブラリの読み込みに失敗しました: ' + src)); };
+    document.head.appendChild(s);
+  });
+}
+
+function ensureExcelLibs() {
+  if (EXCEL_LIBS.every(l => window[l.global])) return Promise.resolve();
+  if (!excelLibsPromise) {
+    excelLibsPromise = Promise.all(
+      EXCEL_LIBS.map(l => (window[l.global] ? Promise.resolve() : loadScriptOnce(l.src)))
+    ).catch(err => {
+      excelLibsPromise = null; // 通信失敗のあとで再試行できるようにする
+      throw err;
+    });
+  }
+  return excelLibsPromise;
+}
+
+// 画面表示が落ち着いてから先読み（失敗しても、使うときにもう一度読み込む）
+window.addEventListener('load', () => {
+  const idle = window.requestIdleCallback || (cb => setTimeout(cb, 1500));
+  idle(() => ensureExcelLibs().catch(() => {}));
+});
 
 /* ============================================================
    DOM REFS
@@ -40,7 +81,6 @@ const els = {
   uploadedTitle:   $('uploadedTitle'),
   btnClearFiles:   $('btnClearFiles'),
   btnIntegrate:    $('btnIntegrate'),
-  processInfo:     $('processInfo'),
   uploadStatus:    $('uploadStatus'),
   uploadPanel:     $('uploadPanel'),
   dataPanel:       $('dataPanel'),
@@ -57,8 +97,6 @@ const els = {
   btnToExport:     $('btnToExport'),
   fileCount:       $('fileCount'),
   rowCount:        $('rowCount'),
-  statusDot:       $('statusDot'),
-  statusText:      $('statusText'),
   masterFileName:  $('masterFileName'),
   agencyFilePrefix:$('agencyFilePrefix'),
   agencyCheckboxes:$('agencyCheckboxes'),
@@ -68,7 +106,6 @@ const els = {
   btnDeselectAll:  $('btnDeselectAll'),
   optAllSheet:     $('optAllSheet'),
   optAgencySheets: $('optAgencySheets'),
-  logConsole:      $('logConsole'),
   logBody:         $('logBody'),
   logToggle:       $('logToggle'),
   toastContainer:  $('toastContainer'),
@@ -99,7 +136,9 @@ function sysLog(msg, type='info') {
   entry.className = `log-entry ${type}`;
   const now = new Date();
   const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
-  entry.innerHTML = `<span class="log-time">[${ts}]</span><span class="log-msg">${msg}</span>`;
+  // msg にはファイル名・保存済みの他の人のファイル名・サーバーのエラー文が入るので、HTML として解釈しない
+  entry.innerHTML = `<span class="log-time">[${ts}]</span><span class="log-msg"></span>`;
+  entry.querySelector('.log-msg').textContent = String(msg);
   els.logBody.appendChild(entry);
   els.logBody.scrollTop = els.logBody.scrollHeight;
 }
@@ -127,8 +166,8 @@ function showLoading(title='PROCESSING...', sub='') {
     document.body.appendChild(ov);
   }
   ov.innerHTML = `
-    <div class="loading-title">${title}</div>
-    <div class="loading-sub">${sub}</div>
+    <div class="loading-title">${escHtml(title)}</div>
+    <div class="loading-sub">${escHtml(sub)}</div>
     <div class="loading-bar-wrap"><div class="loading-bar"></div></div>
   `;
   ov.style.display = 'flex';
@@ -207,6 +246,7 @@ async function handleDrop(dataTransfer) {
         await collectFromDirectory(entry, excelFiles);
       } else if (entry.isFile && /\.(xlsx|xls)$/i.test(entry.name)) {
         const file = await getFileFromEntry(entry);
+        file._relPath = entry.fullPath || '';
         excelFiles.push(file);
       }
     }
@@ -223,21 +263,72 @@ function getFileFromEntry(entry) {
   return new Promise((resolve, reject) => entry.file(resolve, reject));
 }
 
+function readDirBatch(reader) {
+  return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+}
+
 async function collectFromDirectory(dirEntry, files) {
   const reader = dirEntry.createReader();
-  return new Promise(resolve => {
-    reader.readEntries(async entries => {
-      for (const entry of entries) {
-        if (entry.isDirectory) {
-          await collectFromDirectory(entry, files);
-        } else if (entry.isFile && /\.(xlsx|xls)$/i.test(entry.name)) {
+  // readEntries は 1 回で最大 100 件ほどしか返さないので、空になるまで繰り返す
+  // （1 回だけだと 100 件を超えるフォルダの残りが黙って読み込まれない）
+  for (;;) {
+    const entries = await readDirBatch(reader);
+    if (entries.length === 0) break;
+    for (const entry of entries) {
+      if (entry.isDirectory) {
+        await collectFromDirectory(entry, files);
+      } else if (entry.isFile && /\.(xlsx|xls)$/i.test(entry.name)) {
+        try {
           const file = await getFileFromEntry(entry);
+          file._relPath = entry.fullPath || ''; // 「フォルダ/サブフォルダ/ファイル名」。同名ファイルの見分けに使う
           files.push(file);
+        } catch (err) {
+          sysLog(`READ ERROR: ${entry.name} — ${err && err.message ? err.message : err}`, 'error');
+          toast(`${entry.name} を読み込めませんでした`, 'error');
         }
       }
-      resolve();
-    });
-  });
+    }
+  }
+}
+
+/** ドロップ・フォルダ選択で分かる、フォルダからの位置（分からなければ空） */
+function filePathOf(file) {
+  return String(file._relPath || file.webkitRelativePath || '').replace(/^\/+/, '');
+}
+
+/** ファイルが入っているフォルダ名（直上の 1 つ。分からなければ空） */
+function folderLabelOf(f) {
+  const dirs = (f.path || '').split('/').slice(0, -1).filter(Boolean);
+  return dirs.length ? dirs[dirs.length - 1].slice(0, 60) : '';
+}
+
+/**
+ * 保存用のファイル名を決める。
+ * DB では「同じファイル名＝前回分の置き換え」として古い方を消すため、別のフォルダにある同名ファイルを
+ * そのまま保存すると、後から保存した方が先の方を消してしまう。同名が複数あるときだけ、
+ * 入っているフォルダ名を後ろに付けて別のファイルとして保存する（例: 媒体管理表2026.4.xlsx（A店））。
+ * 以前フォルダ名付きで保存した名前が DB にあれば（A店の分だけ直して上げ直した場合など）、今回は同名が無くても同じ名前で保存して置き換える。
+ * フォルダ名で見分けられないときは（2）（3）…を付ける。それ以外は従来どおりの名前。
+ * @param {Set<string>} existingNames その月に保存済みのファイル名
+ */
+function assignSaveNames(files, existingNames = new Set()) {
+  const count = new Map();
+  files.forEach(f => count.set(f.name, (count.get(f.name) || 0) + 1));
+  const labeled = f => {
+    const label = folderLabelOf(f);
+    return count.get(f.name) > 1 || (label && existingNames.has(`${f.name}（${label}）`));
+  };
+  const used = new Set(files.filter(f => !labeled(f)).map(f => f.name));
+  const result = new Map();
+  for (const f of files) {
+    if (!labeled(f)) { result.set(f, f.name); continue; }
+    const label = folderLabelOf(f);
+    let name = label ? `${f.name}（${label}）` : f.name;
+    for (let n = 2; used.has(name); n++) name = `${f.name}（${label ? label + '・' : ''}${n}）`;
+    used.add(name);
+    result.set(f, name);
+  }
+  return result;
 }
 
 /**
@@ -265,8 +356,16 @@ function handleFiles(newFiles, folderName) {
   }
 
   newFiles.forEach(file => {
-    if (state.files.some(f => f.name === file.name && f.size === file.size)) return; // 重複スキップ
-    state.files.push({ file, name: file.name, size: file.size, status: 'loading', wb: null, rows: [] });
+    const path = filePathOf(file);
+    // 同じファイルの追加し直しはスキップ。別のフォルダにある同名・同サイズのファイルは別物として残す
+    // （フォルダが分からない方がある＝ファイル単体で追加した場合は、従来どおり名前とサイズだけで同じとみなす）
+    const dir = path.split('/').slice(0, -1).join('/');
+    if (state.files.some(f => {
+      if (f.name !== file.name || f.size !== file.size) return false;
+      const fdir = (f.path || '').split('/').slice(0, -1).join('/');
+      return !dir || !fdir || dir === fdir;
+    })) return;
+    state.files.push({ file, name: file.name, path, size: file.size, status: 'loading', rows: [] });
   });
 
   renderFileList();
@@ -300,7 +399,7 @@ function renderFileList() {
 
   els.filesList.innerHTML = state.files.map((f, i) => `
     <div class="file-item ${f.status}">
-      <span class="file-name">${escHtml(f.name)}</span>
+      <span class="file-name" title="${escHtml(f.path || f.name)}">${escHtml(f.name)}${folderLabelOf(f) && state.files.some(o => o !== f && o.name === f.name) ? `<small>（${escHtml(folderLabelOf(f))}）</small>` : ''}</span>
       <span class="file-size">${(f.size/1024).toFixed(1)}KB</span>
       <span class="file-status">${f.status === 'ready' ? '✓ OK' : f.status === 'loading' ? '...' : '✗ ERR'}</span>
     </div>
@@ -335,7 +434,25 @@ els.btnClearFiles.addEventListener('click', clearFiles);
    PARSE EXCEL FILES
    ============================================================ */
 function parseAllFiles() {
-  const pending = state.files.filter(f => f.status === 'loading');
+  // 読み込み待ちの間に次のファイルが追加されても、同じファイルを二重に読まない
+  const pending = state.files.filter(f => f.status === 'loading' && !f._parsing);
+  if (pending.length === 0) return;
+  pending.forEach(entry => { entry._parsing = true; });
+  if (!EXCEL_LIBS.every(l => window[l.global])) {
+    els.uploadStatus.textContent = 'Excel 読み込みの準備中...'; // 初回だけ部品（約1MB）の取得を待つ
+  }
+  ensureExcelLibs().then(() => parseEntries(pending), err => {
+    // 一覧から外して、同じファイルをもう一度追加できるようにする（重複スキップに掛からないように）
+    state.files = state.files.filter(f => !pending.includes(f));
+    sysLog(`PARSE ERROR: ${err.message}`, 'error');
+    toast('Excel 読み込み用の部品を取得できませんでした。通信を確認して、もう一度ファイルを追加してください', 'error');
+    renderFileList();
+    if (state.files.length === 0) clearFiles();
+    checkIntegrateReady();
+  });
+}
+
+function parseEntries(pending) {
   let done = 0;
   pending.forEach(entry => {
     const reader = new FileReader();
@@ -343,7 +460,7 @@ function parseAllFiles() {
       try {
         const data = new Uint8Array(e.target.result);
         const wb = XLSX.read(data, { type: 'array', cellStyles: true, cellNF: true });
-        entry.wb = wb;
+        // ブック自体は持たない（使わないのに、フォルダごと読むと全部のブックがメモリに残っていた）
         entry.rows = extractRows(wb);
         entry.status = 'ready';
         sysLog(`PARSED: ${entry.name} → ${entry.rows.length} rows`, 'ok');
@@ -352,6 +469,15 @@ function parseAllFiles() {
         sysLog(`PARSE ERROR: ${entry.name} — ${err.message}`, 'error');
         toast(`${entry.name} の読み込みに失敗しました`, 'error');
       }
+      done++;
+      renderFileList();
+      if (done === pending.length) checkIntegrateReady();
+    };
+    reader.onerror = () => {
+      // ファイルが消された・ロックされた等で読めないとき、「...」のまま止まらないようにする
+      entry.status = 'error';
+      sysLog(`READ ERROR: ${entry.name} — ${reader.error ? reader.error.message : 'unknown'}`, 'error');
+      toast(`${entry.name} を読み込めませんでした`, 'error');
       done++;
       renderFileList();
       if (done === pending.length) checkIntegrateReady();
@@ -441,6 +567,7 @@ function getCellBgColor(ws, r, c) {
 
   // 8桁(AARRGGBB) → 6桁(RRGGBB) に正規化
   const rgb = fg.rgb.length === 8 ? fg.rgb.slice(2) : fg.rgb;
+  if (!HEX6.test(rgb)) return null; // 色コード以外（壊れた・細工されたファイル）は色なし扱い
 
   // 白・黒はnull扱い
   if (rgb === 'FFFFFF' || rgb === '000000') return null;
@@ -517,6 +644,22 @@ async function saveAllFilesToDb() {
   const readyFiles = state.files.filter(f => f.status === 'ready');
   if (readyFiles.length === 0) return;
 
+  // 書き込みの前にログインが生きているかを軽く確かめる。切れていればここで再ログインへ進み、
+  // 「ファイルの登録だけ済んで行が入らない」中途半端な保存を作らない（行の保存中に切れる場合を減らす）。
+  // あわせて、今回の月に保存済みのファイル名を読む（フォルダ名付きで保存した分の置き換えに使う）
+  const existingNames = new Set();
+  const saveMonths = [...new Set(readyFiles.map(f => extractMonth(f.name)).filter(Boolean))];
+  if (saveMonths.length === 0) await getMonthFilenames('0000-00');
+  for (const month of saveMonths) (await getMonthFilenames(month)).forEach(n => existingNames.add(n));
+
+  const saveNames = assignSaveNames(readyFiles, existingNames);
+  for (const f of readyFiles) {
+    if (saveNames.get(f) !== f.name) sysLog(`同じ名前のファイルを見分けるため「${saveNames.get(f)}」として保存します`, 'warn');
+  }
+  if (readyFiles.some(f => saveNames.get(f) !== f.name)) {
+    toast('同じ名前のファイルを見分けるため、フォルダ名を付けて保存します（ログ参照）', 'warn');
+  }
+
   sysLog(`DB保存開始: ${readyFiles.length}ファイル`, 'ok');
   let saved = 0;
   const failed = [];
@@ -530,14 +673,28 @@ async function saveAllFilesToDb() {
         const [y, m] = fileMonth.split('-');
         perFileFolder = `媒体管理表${y}.${parseInt(m, 10)}`;
       }
-      const result = await saveFileToDb(f.name, perFileFolder, f.rows);
+      const result = await saveFileToDb(saveNames.get(f), perFileFolder, f.rows);
       saved++;
-      sysLog(`  ${f.name} → ${result.row_count}行 (month: ${result.month})`, 'ok');
+      sysLog(`  ${saveNames.get(f)} → ${result.row_count}行 (month: ${result.month})`, 'ok');
     } catch (err) {
-      sysLog(`  ${f.name} 保存失敗: ${err.message}`, 'error');
-      failed.push(f.name);
+      sysLog(`  ${saveNames.get(f)} 保存失敗: ${err.message}`, 'error');
+      failed.push(saveNames.get(f));
     }
   }
+  // 同名のファイルをフォルダ名付きで全部保存できたら、以前フォルダ名なしで保存した同名の分は古いので消す
+  // （以前は後から保存した 1 つしか残らなかった分。残すと同じ行が二重に数えられる）
+  const clashNames = [...new Set(readyFiles.filter(f => saveNames.get(f) !== f.name).map(f => f.name))];
+  for (const name of clashNames) {
+    const group = readyFiles.filter(f => f.name === name);
+    if (!existingNames.has(name) || group.some(f => saveNames.get(f) === name || failed.includes(saveNames.get(f)))) continue;
+    try {
+      await apiFetch(`/api/files?filename=${encodeURIComponent(name)}`, { method: 'DELETE' });
+      sysLog(`以前フォルダ名なしで保存した「${name}」を、フォルダ名付きの保存に置き換えました`, 'ok');
+    } catch (err) {
+      sysLog(`以前の「${name}」の削除に失敗: ${err.message}`, 'warn');
+    }
+  }
+
   if (failed.length === 0) {
     sysLog(`DB保存完了: ${saved}/${readyFiles.length}ファイル`, 'ok');
     toast(`DB保存完了: ${saved}/${readyFiles.length}ファイル`, 'success');
@@ -547,9 +704,8 @@ async function saveAllFilesToDb() {
   }
 
   // 同じ月に、今回アップロードしていない古いファイルが残っていないか確認（ファイル名を変えた場合など）
-  const uploadedNames = new Set(readyFiles.map(f => f.name));  // 失敗分も「今回のファイル」として扱う
-  const months = [...new Set(readyFiles.map(f => extractMonth(f.name)).filter(Boolean))];
-  for (const month of months) {
+  const uploadedNames = new Set(readyFiles.map(f => saveNames.get(f)));  // 失敗分も「今回のファイル」として扱う
+  for (const month of saveMonths) {
     try {
       const leftovers = (await getMonthFilenames(month)).filter(n => !uploadedNames.has(n));
       if (leftovers.length > 0) {
@@ -792,7 +948,7 @@ async function refreshPastMonthList() {
     const months = await getSavedMonths();
     els.pastMonthSelect.innerHTML = '<option value="">-- 月を選択 --</option>' +
       months.map(m =>
-        `<option value="${m.month}">${m.month}（${m.file_count}ファイル / ${m.total_rows}行）</option>`
+        `<option value="${escHtml(m.month)}">${escHtml(m.month)}（${m.file_count}ファイル / ${m.total_rows}行）</option>`
       ).join('');
     sysLog(`月一覧取得: ${months.length}件`, 'ok');
   } catch (err) {
@@ -822,9 +978,11 @@ els.btnLoadPast.addEventListener('click', async () => {
     const fileMap = {};
     files.forEach(f => { fileMap[f.id] = f; });
 
+    // file_id ごとにまとめてから割り当てる（ファイル数×行数の全件走査を避ける）
+    const rowsByFile = groupBy(rows, r => r.file_id);
     state.files = files.map(f => ({
-      file: null, name: f.filename, size: 0, status: 'ready', wb: null,
-      rows: rows.filter(r => r.file_id === f.id)
+      file: null, name: f.filename, size: 0, status: 'ready',
+      rows: (rowsByFile.get(f.id) || [])
         .map(r => normalizeRow({
           brand: r.brand, category: r.category, agency: r.agency,
           media: r.media, plan: r.plan, note: r.note, amount: Number(r.amount) || 0,
@@ -1198,6 +1356,7 @@ async function downloadMaster() {
   showLoading('GENERATING...', 'Excelファイルを生成中');
   await new Promise(r => setTimeout(r, 200));
   try {
+    await ensureExcelLibs();
     const wb = XLSX.utils.book_new();
     const includeAll    = els.optAllSheet.checked;
     const includeAgency = els.optAgencySheets.checked;
@@ -1240,6 +1399,7 @@ async function downloadAgency(agencies) {
   showLoading('GENERATING...', 'Excelファイルを生成中');
   await new Promise(r => setTimeout(r, 200));
   try {
+    await ensureExcelLibs();
     let count = 0;
     for (const ag of agencies) {
       const rows = state.allRows.filter(r => r.agency === ag);
@@ -1432,7 +1592,8 @@ function fmtYen(val) {
  * 背景の明度から文字色を自動判定し、暗い塗りつぶしでも文字を読めるようにする
  */
 function cellFillAttr(rgb) {
-  if (!rgb) return '';
+  // DB から戻った値もそのまま style に入るので、6桁の色コード以外は使わない
+  if (typeof rgb !== 'string' || !HEX6.test(rgb)) return '';
   const r = parseInt(rgb.slice(0, 2), 16);
   const g = parseInt(rgb.slice(2, 4), 16);
   const b = parseInt(rgb.slice(4, 6), 16);

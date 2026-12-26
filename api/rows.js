@@ -1,13 +1,23 @@
 // 行データ（rows）API。認証必須。file_id 群での取得とバッチ挿入のみ。
 // 全クエリを呼び出し元 tenant_id にスコープする（クロステナント漏洩防止・主たる防御＝アプリ層）。
-import { sbFetch, eq, requireAuth } from './_lib/util.js';
-import { evaluateAuth, sendBlock, resolveTenant } from './_lib/auth-gate.js';
+import { sbFetch, fetchAllPages, eq, requireAuth } from './_lib/util.js';
+import { evaluateAuth, sendBlock, resolveTenant, tenantFailStatus } from './_lib/auth-gate.js';
 
 const TABLE = 'rows';
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 const PAGE_SIZE = 1000;
+// 2 ページ目以降を同時に取りに行く本数（Supabase への同時接続を増やしすぎない）
+const PARALLEL_PAGES = 4;
 // クライアントが挿入できる列（tenant_id / id などはサーバー側で決める）。
+// 画面が使う列だけ返す（id・tenant_id・row_hash・日時は使わない。月の行が多いと応答が Vercel の 4.5MB 上限に近づくため）
+const SELECT_COLS = 'file_id,brand,category,agency,media,plan,note,amount,row_index,colors';
 const INSERTABLE = ['file_id', 'brand', 'category', 'agency', 'media', 'plan', 'note', 'amount', 'row_index', 'row_hash', 'colors'];
+
+const HEX6 = /^[0-9A-Fa-f]{6}$/;
+function sanitizeColors(v) {
+  if (!Array.isArray(v)) return null;
+  return v.map((c) => (typeof c === 'string' && HEX6.test(c) ? c : null));
+}
 
 export default async function handler(req, res) {
   // 認証ゲート（workspace-hub JWT を JWKS 検証 / 既定は監視のみ・ブロックしない）。
@@ -30,7 +40,7 @@ export default async function handler(req, res) {
   });
   if (!t.ok) {
     console.warn(`[rows] tenant_unresolved reason=${t.reason}`);
-    return res.status(403).json({ error: 'テナントを特定できませんでした（再ログインしてください）' });
+    return res.status(tenantFailStatus(t.reason)).json({ error: 'テナントを特定できませんでした（再ログインしてください）' });
   }
   const tid = t.tenantId;
 
@@ -43,14 +53,8 @@ export default async function handler(req, res) {
       // PostgREST の max_rows（既定 1000）で月データが黙って欠けないよう、空ページまで取り切る。
       // (file_id, row_index) はファイル内で一意なので、両方を順序キーに含めてページ境界を安定させる。
       const orderBy = order === 'row_index' ? 'row_index,file_id' : 'file_id,row_index';
-      const base = `${TABLE}?tenant_id=${eq(tid)}&file_id=in.(${ids.join(',')})&select=*&order=${orderBy}`;
-      const all = [];
-      for (let offset = 0; ; ) {
-        const page = (await sbFetch(`${base}&limit=${PAGE_SIZE}&offset=${offset}`)) || [];
-        if (page.length === 0) break;
-        all.push(...page);
-        offset += page.length;
-      }
+      const base = `${TABLE}?tenant_id=${eq(tid)}&file_id=in.(${ids.join(',')})&select=${SELECT_COLS}&order=${orderBy}`;
+      const all = await fetchAllPages(base, PAGE_SIZE, PARALLEL_PAGES);
       return res.status(200).json(all);
     }
 
@@ -71,6 +75,8 @@ export default async function handler(req, res) {
         const stamped = batch.map((r) => {
           const row = { tenant_id: tid };
           for (const k of INSERTABLE) if (r[k] !== undefined) row[k] = r[k];
+          // colors は画面の style に入るので、6 桁の色コード（または null）の配列だけを保存する
+          if (row.colors !== undefined) row.colors = sanitizeColors(row.colors);
           return row;
         });
         await sbFetch(TABLE, {
@@ -84,6 +90,8 @@ export default async function handler(req, res) {
 
     res.status(405).json({ error: 'Method Not Allowed' });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    // DB の生のエラー（表・列・制約の名前）はブラウザへ返さずログにだけ残す
+    console.error('[rows]', e && e.message);
+    res.status(500).json({ error: '行データの処理に失敗しました' });
   }
 }

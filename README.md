@@ -1,6 +1,5 @@
 # MEDIA-MGR v2.0 — 媒体管理表統合システム
 
-サイバーパンク Yellow テーマの業務効率化Webアプリ。
 複数の媒体管理表Excelを統合し、代理店別タブ確認・代理店別Excel出力を行います。
 
 ## 🚀 機能
@@ -23,16 +22,18 @@
 ```
 media-manager/
 ├── index.html        # メインHTML
+├── login.html        # 単体版のログイン画面
 ├── css/
-│   └── style.css     # サイバーパンクYellowテーマCSS
+│   └── style.css     # スタイル（ライト/ダーク・配色切替）
 ├── js/
-│   ├── config.js     # Supabase 接続情報（URL / anon キー）
-│   ├── db.js         # Supabase クライアント（files / rows 保存・前月比較）
+│   ├── theme.js      # ライト/ダーク・配色の切替
+│   ├── db.js         # データアクセス層（/api/files・/api/rows を呼ぶ）
 │   └── app.js        # アプリケーションロジック
+├── api/              # Vercel Functions（認証・Supabase への接続）
 └── README.md
 ```
 
-> 統合した行データは Supabase（`files` / `rows` テーブル）に保存され、前月分との差分比較に利用されます。Excel の読み込み・統合・出力自体はブラウザ内で完結します。
+> 統合した行データはサーバー（`api/`）経由で Supabase（`files` / `rows` テーブル）に保存され、前月分との差分比較に利用されます。Excel の読み込み・統合・出力自体はブラウザ内で完結します。
 
 ## 🔀 動作モード（プラットフォーム版 / 単体販売版）
 
@@ -67,23 +68,22 @@ media-manager/
 単体版ユーザーは **Supabase ダッシュボード**で作成します（このアプリにユーザー登録 UI はありません）。
 対象 Supabase プロジェクトの **Authentication > Users > Add user** で email / password を登録すれば、その資格情報で `/login` からログインできます。
 
-実装の正本は `api/_lib/app-mode.js`（サーバー判定）／`api/app-mode.js`（クライアント取得用 JSON）です。
+実装の正本は `api/_lib/app-mode.js`（サーバー判定）です。画面は `/api/auth/me` の応答の `standalone` でモードを知ります。
 
 ### ★後方互換の根拠
 単体版の分岐はすべて `isStandalone()`（`STANDALONE` が ON のときだけ true）のガード下にあります。`STANDALONE` 未設定では `standalone-login` は **404**、`evaluateAuth` / `me` / `logout` の STANDALONE 分岐には入らず、wh SSO 経路（`api/auth/login` → `callback`）・wh JWT 検証は一切変わりません（additive な変更のみ）。
 
 ## 🖥️ 使い方
 
-1. **index.htmlをブラウザで開く**（ネット接続でフォントが読み込まれます）
+1. **https://media.utinc.dev を開く**（保存と前月比較にログインが要るため、`index.html` を直接開いても保存はできません）
 2. **STEP 01**: 「媒体管理表2026.4」などのフォルダをドロップ → 「統合実行」
 3. **STEP 02**: 代理店タブで絞り込み・検索・ソートして内容確認
 4. **STEP 03**: 統合ファイルまたは代理店別でExcelをダウンロード
 
 ## 🎨 デザイン
 
-- テーマカラー：ゴールド `#ffd700` / アンバー `#ff8c00`
-- 純黒背景・グリッドライン・スキャンライン・HUDコーナーマーカー
-- Orbitron + Share Tech Mono フォント
+- WorkLedger デザイン（ライト基調・情報優先）。ダークモードと配色の切替つき
+- Inter + Noto Sans JP + JetBrains Mono フォント
 
 ## 🔗 GitHub Pages
 
